@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>长椿路-冬青街交叉口交通仿真系统（方案II改善后）</title>
+    <link rel="stylesheet" href="traffic-simulation.css">
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <div id="header">
+        <h1>长椿路 - 冬青街交叉口交通仿真系统</h1>
+        <p>郑州市中原区 | 方案II改善后（左转待转+车道调整+二次过街+安全岛） | AHP推荐方案</p>
+    </div>
+
+    <div id="main-container">
+        <div id="canvas-container">
+            <canvas id="simulation-canvas"></canvas>
+            <div id="camera-controls">
+                <label><input type="checkbox" id="auto-rotate"> 自动旋转视角</label>
+                <button id="btn-report" class="report-btn">📋 仿真报告</button>
+            </div>
+
+            <!-- 键盘快捷键帮助面板 -->
+            <div id="key-help-panel">
+                <div class="help-title">键盘快捷键 <span class="help-close">(H 隐藏)</span></div>
+                <div class="help-grid">
+                    <div class="help-row"><kbd>Space</kbd><span>开始/暂停</span></div>
+                    <div class="help-row"><kbd>R</kbd><span>重置仿真</span></div>
+                    <div class="help-row"><kbd>+</kbd><span>加速</span></div>
+                    <div class="help-row"><kbd>-</kbd><span>减速</span></div>
+                    <div class="help-row"><kbd>G</kbd><span>生成报告</span></div>
+                    <div class="help-row"><kbd>↑↓</kbd><span>视角上下</span></div>
+                    <div class="help-row"><kbd>←→</kbd><span>视角左右旋转</span></div>
+                    <div class="help-row"><kbd>H</kbd><span>显示/隐藏帮助</span></div>
+                </div>
+            </div>
+
+            <!-- 信号灯状态覆盖层 -->
+            <div id="traffic-lights-overlay">
+                <div class="overlay-title">信号灯实时状态</div>
+                <div class="light-group">
+                    <span class="light-label">长椿路·南进口-左转</span>
+                    <div class="light-indicator red" id="overlay-ns-south-left"></div>
+                </div>
+                <div class="light-group">
+                    <span class="light-label">长椿路·南进口-直行</span>
+                    <div class="light-indicator red" id="overlay-ns-south-through"></div>
+                </div>
+                <div class="light-group">
+                    <span class="light-label">长椿路·北进口-左转</span>
+                    <div class="light-indicator red" id="overlay-ns-north-left"></div>
+                </div>
+                <div class="light-group">
+                    <span class="light-label">长椿路·北进口-直行</span>
+                    <div class="light-indicator red" id="overlay-ns-north-through"></div>
+                </div>
+                <div class="light-group">
+                    <span class="light-label">冬青街·东进口</span>
+                    <div class="light-indicator red" id="overlay-ew-east"></div>
+                </div>
+                <div class="light-group">
+                    <span class="light-label">冬青街·西进口(直左)</span>
+                    <div class="light-indicator red" id="overlay-ew-west"></div>
+                </div>
+            </div>
+
+            <!-- 相位指示器 -->
+            <div id="phase-indicator">
+                <div class="phase-title">当前信号相位</div>
+                <div class="phase-content" id="current-phase">等待开始...</div>
+                <div class="cycle-time">周期: <span id="cycle-time">0/120s</span></div>
+            </div>
+        </div>
+
+        <div id="side-panel">
+            <!-- 仿真控制 -->
+            <div class="panel-section">
+                <h3>仿真控制</h3>
+                <div class="control-row">
+                    <button id="btn-start">▶ 开始仿真</button>
+                    <button id="btn-pause">⏸ 暂停</button>
+                    <button id="btn-reset">↺ 重置</button>
+                </div>
+                <div class="control-row">
+                    <label>仿真速度:</label>
+                    <input type="range" id="speed-control" min="0.5" max="3" step="0.1" value="1">
+                    <span id="speed-value">1.0x</span>
+                </div>
+            </div>
+
+            <!-- 交叉口信息 -->
+            <div class="panel-section">
+                <h3>交叉口基本信息</h3>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <span class="info-label">相交道路</span>
+                        <span class="info-value">长椿路 × 冬青街</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">长椿路等级</span>
+                        <span class="info-value">南北向主干道</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">冬青街等级</span>
+                        <span class="info-value">东西向次干道</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">交叉口类型</span>
+                        <span class="info-value">十字信号交叉口</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 道路横断面 -->
+            <div class="panel-section">
+                <h3>道路横断面（实测）</h3>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>断面位置</th>
+                            <th>车道布置</th>
+                            <th>机动车道宽</th>
+                            <th>非机动车道</th>
+                            <th>人行道</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>长椿路北进口</td>
+                            <td>1左转+2直行</td>
+                            <td>10.5m</td>
+                            <td>2.5m</td>
+                            <td>3.0m</td>
+                        </tr>
+                        <tr>
+                            <td>长椿路南进口</td>
+                            <td>1左转+2直行</td>
+                            <td>10.5m</td>
+                            <td>2.5m</td>
+                            <td>3.0m</td>
+                        </tr>
+                        <tr>
+                            <td>冬青街东进口</td>
+                            <td>1左转+1直行</td>
+                            <td>7.0m</td>
+                            <td>1.8m</td>
+                            <td>2.5m</td>
+                        </tr>
+                        <tr class="problem-row">
+                            <td>冬青街西进口</td>
+                            <td>1直左混合</td>
+                            <td>3.5m</td>
+                            <td>1.8m</td>
+                            <td>2.5m</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="problem-note">⚠ 西进口单车道+1.5m占道停车带，关键拥堵点</div>
+            </div>
+
+            <!-- 信号配时 -->
+            <div class="panel-section">
+                <h3>现状信号配时（周期120s）</h3>
+                <div class="phase-list">
+                    <div class="phase-item">
+                        <span class="phase-num">Φ1</span>
+                        <span class="phase-desc">南北左转（长椿路）</span>
+                        <span class="phase-time">20s绿灯+3s黄</span>
+                    </div>
+                    <div class="phase-item">
+                        <span class="phase-num">Φ2</span>
+                        <span class="phase-desc">南北直行（长椿路）</span>
+                        <span class="phase-time">45s绿灯+3s黄</span>
+                    </div>
+                    <div class="phase-item">
+                        <span class="phase-num">Φ3</span>
+                        <span class="phase-desc">东西直行（冬青街）</span>
+                        <span class="phase-time">45s绿灯+4s黄</span>
+                    </div>
+                    <div class="phase-item note">
+                        <span class="phase-num">※</span>
+                        <span class="phase-desc">右转方向</span>
+                        <span class="phase-time">无信号控制</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 高峰流量数据 -->
+            <div class="panel-section">
+                <h3>高峰一小时流量（pcu/h）</h3>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>进口道</th>
+                            <th>左转</th>
+                            <th>直行</th>
+                            <th>右转</th>
+                            <th>合计</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>北进口</td>
+                            <td>152</td>
+                            <td>336</td>
+                            <td>104</td>
+                            <td>592</td>
+                        </tr>
+                        <tr>
+                            <td>南进口</td>
+                            <td>84</td>
+                            <td>312</td>
+                            <td>56</td>
+                            <td>452</td>
+                        </tr>
+                        <tr>
+                            <td>西进口</td>
+                            <td>72</td>
+                            <td>156</td>
+                            <td>48</td>
+                            <td>276</td>
+                        </tr>
+                        <tr>
+                            <td>东进口</td>
+                            <td>80</td>
+                            <td>172</td>
+                            <td>72</td>
+                            <td>324</td>
+                        </tr>
+                        <tr class="total-row">
+                            <td>合计</td>
+                            <td>388</td>
+                            <td>976</td>
+                            <td>280</td>
+                            <td>1644</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 主要问题 -->
+            <div class="panel-section">
+                <h3>现状主要问题</h3>
+                <div class="problem-list">
+                    <div class="problem-item">
+                        <span class="problem-icon">①</span>
+                        <span>主次干道供需不平衡，绿灯分配未匹配流量</span>
+                    </div>
+                    <div class="problem-item">
+                        <span class="problem-icon">②</span>
+                        <span>西进口直左混合车道，左转阻挡直行</span>
+                    </div>
+                    <div class="problem-item">
+                        <span class="problem-icon">③</span>
+                        <span>冬青街占道停车压缩非机动车道</span>
+                    </div>
+                    <div class="problem-item">
+                        <span class="problem-icon">④</span>
+                        <span>机非混行严重，人车冲突点多</span>
+                    </div>
+                    <div class="problem-item">
+                        <span class="problem-icon">⑤</span>
+                        <span>无行人二次过街安全岛</span>
+                    </div>
+                    <div class="problem-item">
+                        <span class="problem-icon">⑥</span>
+                        <span>高峰平峰流量差异大，信号空放浪费</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 方案II改善设计 -->
+            <div class="panel-section">
+                <h3>方案II 改善设计要点</h3>
+                <div class="improve-list">
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>车道宽度调整</strong>
+                            <p>所有车道统一3.75m；西进口展宽段50m+渐变段30m</p>
+                        </div>
+                    </div>
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>左转待转区</strong>
+                            <p>南北进口设18m×3.75m待转区，直行绿灯时驶入等候</p>
+                        </div>
+                    </div>
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>非机动车前置停止线</strong>
+                            <p>前置2-3m，5m×2.5m蓝色待行区，早启3s早断2s</p>
+                        </div>
+                    </div>
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>行人二次过街安全岛</strong>
+                            <p>利用中央绿化带设4m×5m安全岛，单段过街8-10m</p>
+                        </div>
+                    </div>
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>移除占道停车</strong>
+                            <p>取消交叉口100m范围路内停车，非机动车道拓宽至2.5m</p>
+                        </div>
+                    </div>
+                    <div class="improve-item">
+                        <span class="improve-icon">✓</span>
+                        <div>
+                            <strong>小区出入口合并</strong>
+                            <p>合并两处出入口为一处，执行右进右出规则</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 改善后横断面 -->
+            <div class="panel-section">
+                <h3>改善后道路横断面（方案II）</h3>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>断面位置</th>
+                            <th>车道布置</th>
+                            <th>车道宽</th>
+                            <th>非机动车道</th>
+                            <th>人行道</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>长椿路南北进口</td>
+                            <td>1左转+1直行+1直右</td>
+                            <td>3.75m</td>
+                            <td>3.5m</td>
+                            <td>3.5m</td>
+                        </tr>
+                        <tr>
+                            <td>冬青街东进口</td>
+                            <td>1直左+1直右</td>
+                            <td>3.75m</td>
+                            <td>2.5m</td>
+                            <td>3.5m</td>
+                        </tr>
+                        <tr class="improved-row">
+                            <td>冬青街西进口</td>
+                            <td>1直左右(展宽)</td>
+                            <td>3.75m</td>
+                            <td>2.5m</td>
+                            <td>2.5m</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- VISSIM仿真结果 -->
+            <div class="panel-section">
+                <h3>VISSIM仿真改善效果</h3>
+                <div class="improve-stats">
+                    <div class="improve-stat-card">
+                        <div class="improve-stat-value">46.2%</div>
+                        <div class="improve-stat-label">平均延误降低</div>
+                    </div>
+                    <div class="improve-stat-card">
+                        <div class="improve-stat-value">48.7%</div>
+                        <div class="improve-stat-label">平均排队降低</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AHP综合评价 -->
+            <div class="panel-section">
+                <h3>AHP综合评价结果</h3>
+                <div class="ahp-weights">
+                    <div class="weight-item">
+                        <span class="weight-label">通行能力</span>
+                        <div class="weight-bar"><div class="weight-fill" style="width:28%"></div></div>
+                        <span class="weight-value">0.28</span>
+                    </div>
+                    <div class="weight-item">
+                        <span class="weight-label">排队长度</span>
+                        <div class="weight-bar"><div class="weight-fill" style="width:15%"></div></div>
+                        <span class="weight-value">0.15</span>
+                    </div>
+                    <div class="weight-item">
+                        <span class="weight-label">延误时间</span>
+                        <div class="weight-bar"><div class="weight-fill" style="width:22%"></div></div>
+                        <span class="weight-value">0.22</span>
+                    </div>
+                    <div class="weight-item">
+                        <span class="weight-label">冲突面积</span>
+                        <div class="weight-bar"><div class="weight-fill" style="width:12%"></div></div>
+                        <span class="weight-value">0.12</span>
+                    </div>
+                    <div class="weight-item">
+                        <span class="weight-label">慢行安全</span>
+                        <div class="weight-bar"><div class="weight-fill" style="width:23%"></div></div>
+                        <span class="weight-value">0.23</span>
+                    </div>
+                </div>
+                <div class="ahp-consistency">
+                    <span>CR = 0.0078 &lt; 0.1（通过一致性检验）</span>
+                </div>
+            </div>
+
+            <!-- 方案对比 -->
+            <div class="panel-section">
+                <h3>方案综合得分对比</h3>
+                <div class="score-comparison">
+                    <div class="score-card current">
+                        <div class="score-label">方案I（现状）</div>
+                        <div class="score-value">49.55</div>
+                        <div class="score-bar"><div class="score-fill" style="width:49.55%"></div></div>
+                    </div>
+                    <div class="score-card improved">
+                        <div class="score-label">方案II（改善）</div>
+                        <div class="score-value">85.94</div>
+                        <div class="score-bar"><div class="score-fill" style="width:85.94%"></div></div>
+                    </div>
+                </div>
+                <div class="conclusion">
+                    <strong>结论：</strong>方案II综合得分（85.94）远高于方案I（49.55），确定为推荐实施方案
+                </div>
+            </div>
+            <div class="panel-section">
+                <h3>实时仿真统计</h3>
+                <div class="stat-grid">
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-passed">0</div>
+                        <div class="stat-label">通过车辆</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-waiting">0</div>
+                        <div class="stat-label">排队等待</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-vehicles">0</div>
+                        <div class="stat-label">当前车辆</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-bikes">0</div>
+                        <div class="stat-label">非机动车</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-pedestrians">0</div>
+                        <div class="stat-label">行人</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-delay">0s</div>
+                        <div class="stat-label">平均延误</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value" id="stats-maxqueue">0</div>
+                        <div class="stat-label">最大排队</div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="stats-chart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 仿真报告弹窗 -->
+    <div id="report-modal">
+        <div class="report-modal-content">
+            <div class="report-modal-header">
+                <h2>📊 仿真报告 - 长椿路·冬青街交叉口</h2>
+                <button class="report-close">✕</button>
+            </div>
+            <div id="report-content"></div>
+        </div>
+    </div>
+
+    <script src="traffic-simulation.js"></script>
+</body>
+</html>
